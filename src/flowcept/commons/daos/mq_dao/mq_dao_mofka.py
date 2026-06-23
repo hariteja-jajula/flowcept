@@ -36,15 +36,35 @@ class MQDaoMofka(MQDao):
         )
 
     def message_listener(self, message_handler: Callable):
-        """Mofka's Message listener."""
+        """Mofka's Message listener.
+
+        F1 v2 (added 2026-06-23): the darshan-mofka producer may pack N
+        events into one mofka message with envelope shape:
+            {"__batch__": 1, "n": N, "events": [ev1, ..., evN]}
+        when DARSHAN_MOFKA_PACKED_BATCH=1 is set on the producer side.
+        Unpack and dispatch event-by-event so DocumentInserter sees the
+        same per-event stream regardless of producer packing.
+        Backward compatible: non-batch messages (no "__batch__" key) hit
+        the else branch and are forwarded unchanged.
+        """
         try:
             while True:
                 event = self.consumer.pull().wait()
-                # message = json.loads(event.metadata)
                 message = event.metadata
                 self.logger.debug(f"Received message: {message}")
-                if not message_handler(message):
-                    break
+                if isinstance(message, dict) and message.get("__batch__"):
+                    events = message.get("events", [])
+                    self.logger.debug(f"Unpacking F1 v2 batch n={len(events)}")
+                    stop = False
+                    for evt in events:
+                        if not message_handler(evt):
+                            stop = True
+                            break
+                    if stop:
+                        break
+                else:
+                    if not message_handler(message):
+                        break
         except Exception as e:
             self.logger.exception(e)
         finally:
