@@ -95,16 +95,21 @@ class MQDao(object):
 
     def register_time_based_thread_init(self, interceptor_instance_id: str, exec_bundle_id=None):
         """Register the time."""
+        # L4.15 EX-2026-06-24: null-guard. When kv_db.enabled=False (the default
+        # in our flowcept settings), self._keyvalue_dao is None. Without these
+        # guards, FlowceptDaskWorkerAdapter.setup_worker() crashes with
+        # AttributeError on the first add_key_into_set call.
+        if self._keyvalue_dao is None:
+            return
         set_name = KeyValueDAO.get_set_name(MQDao.MQ_THREAD_SET_ID, exec_bundle_id)
-        # self.logger.info(
-        #     f"Register start of time_based MQ flush thread {set_name}.{interceptor_instance_id}"
-        # )
         self._keyvalue_dao.add_key_into_set(set_name, interceptor_instance_id)
         flush_set_name = KeyValueDAO.get_set_name(MQDao.MQ_FLUSH_COMPLETE_SET_ID, exec_bundle_id)
         self._keyvalue_dao.add_key_into_set(flush_set_name, interceptor_instance_id)
 
     def register_time_based_thread_end(self, interceptor_instance_id: str, exec_bundle_id=None):
         """Register time."""
+        if self._keyvalue_dao is None:
+            return
         set_name = KeyValueDAO.get_set_name(MQDao.MQ_THREAD_SET_ID, exec_bundle_id)
         self.logger.info(f"Registering end of time_based MQ flush thread {set_name}.{interceptor_instance_id}")
         self._keyvalue_dao.remove_key_from_set(set_name, interceptor_instance_id)
@@ -112,11 +117,17 @@ class MQDao(object):
 
     def all_time_based_threads_ended(self, exec_bundle_id=None):
         """Get all time."""
+        if self._keyvalue_dao is None:
+            # Without KV tracking we can't know; assume done so consumer-side
+            # flush-completion logic doesn't hang forever.
+            return True
         set_name = KeyValueDAO.get_set_name(MQDao.MQ_THREAD_SET_ID, exec_bundle_id)
         return self._keyvalue_dao.set_is_empty(set_name)
 
     def register_flush_complete(self, interceptor_instance_id: str, exec_bundle_id=None):
         """Register a flush-complete signal for an interceptor."""
+        if self._keyvalue_dao is None:
+            return
         set_name = KeyValueDAO.get_set_name(MQDao.MQ_FLUSH_COMPLETE_SET_ID, exec_bundle_id)
         self.logger.info(f"Registering flush completion {set_name}.{interceptor_instance_id}")
         self._keyvalue_dao.remove_key_from_set(set_name, interceptor_instance_id)
@@ -124,6 +135,8 @@ class MQDao(object):
 
     def all_flush_complete_received(self, exec_bundle_id=None):
         """Return True when all interceptors in the bundle reported flush completion."""
+        if self._keyvalue_dao is None:
+            return True
         set_name = KeyValueDAO.get_set_name(MQDao.MQ_FLUSH_COMPLETE_SET_ID, exec_bundle_id)
         return self._keyvalue_dao.set_is_empty(set_name)
 
@@ -143,12 +156,16 @@ class MQDao(object):
         -------
         None
         """
+        if self._keyvalue_dao is None:
+            return
         self._keyvalue_dao.set_key_value("current_campaign_id", campaign_id)
 
     def delete_current_campaign_id(self):
         """
         Delete current campaign id.
         """
+        if self._keyvalue_dao is None:
+            return
         self._keyvalue_dao.delete_key("current_campaign_id")
 
     def init_buffer(self, interceptor_instance_id: str, exec_bundle_id=None, check_safe_stops=True):
