@@ -30,10 +30,21 @@ class MQDaoMofka(MQDao):
             )
 
     def subscribe(self):
-        """Subscribe to Mofka topic."""
-        self.consumer = MQDaoMofka._topic.consumer(
-            name=MQ_CHANNEL + str(uuid.uuid4()), batch_size=AdaptiveBatchSize
-        )
+        """Subscribe to Mofka topic.
+
+        If MQ_SETTINGS carries a non-empty ``targets`` list (partition indices),
+        pin this consumer to exactly those partitions so N consumers can drain
+        disjoint shards of the topic in parallel. Absent/empty ``targets`` keeps
+        the default all-partitions behavior (back-compatible).
+        """
+        kwargs = {
+            "name": MQ_CHANNEL + str(uuid.uuid4()),
+            "batch_size": AdaptiveBatchSize,
+        }
+        targets = MQ_SETTINGS.get("targets")
+        if targets:
+            kwargs["targets"] = [int(t) for t in targets]
+        self.consumer = MQDaoMofka._topic.consumer(**kwargs)
 
     def message_listener(self, message_handler: Callable):
         """Mofka's Message listener.
